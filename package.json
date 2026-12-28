@@ -1,0 +1,22 @@
+{
+  "name": "fsrp-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Florida State Roleplay's Discord management bot",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "deploy": "node src/deploy-commands.js",
+    "check": "node --check src/index.js && node --check src/deploy-commands.js && node --check src/config.js && node --check src/db.js && node --check src/lib/embeds.js && node --check src/lib/security.js && node --check src/lib/voice.js && node --check src/commands/admin.js && node --check src/commands/staff.js && node --check src/commands/community.js"
+  },
+  "dependencies": {
+    "@discordjs/voice": "^0.18.0",
+    "better-sqlite3": "^11.8.1",
+    "discord.js": "^14.19.3",
+    "dotenv": "^16.4.7",
+    "ffmpeg-static": "^5.2.0"
+  }
+}
