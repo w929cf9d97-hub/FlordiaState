@@ -8,6 +8,7 @@ const { embed, logEmbed } = require('./lib/embeds');
 const adminCommands = require('./commands/admin');
 const staffCommands = require('./commands/staff');
 const communityCommands = require('./commands/community');
+const { registerCommands } = require('./register-commands');
 const voice = require('./lib/voice');
 
 const modules = [adminCommands, staffCommands, communityCommands];
@@ -82,6 +83,9 @@ client.on(Events.InteractionCreate, interaction => {
 
 client.once(Events.ClientReady, readyClient => {
   console.log(`FSRP Bot logged in as ${readyClient.user.tag}`);
+  registerCommands().catch(error => {
+    console.error('Could not register slash commands on startup:', error);
+  });
   communityCommands.scheduleOpenItems(readyClient);
 });
 

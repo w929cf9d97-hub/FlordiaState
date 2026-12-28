@@ -17,12 +17,13 @@ Enable **Server Members Intent** and **Message Content Intent** in the bot's Dev
 2. Copy `.env.example` to `.env`; set `DISCORD_TOKEN` and `CLIENT_ID`.
 3. Optionally set `GUILD_ID` to your test server. Guild-scoped slash commands update immediately; without it, commands are registered globally and may take time to appear.
 4. Invite the application with the `bot` and `applications.commands` scopes. Grant only the permissions the features you enable. Commonly needed permissions include View Channels, Send Messages, Embed Links, Read Message History, Manage Roles, Manage Channels, Manage Messages, Moderate Members, Kick Members, Ban Members, Connect, and Speak. Put the bot's highest role above the verified, unverified, and staff rank roles it needs to assign.
-5. Register slash commands and start the bot:
+5. Start the bot. On startup, it registers the slash commands automatically:
 
    ```sh
-   npm run deploy
    npm start
    ```
+
+Set `GUILD_ID` to your test server while configuring the bot; guild commands update immediately. Without it, commands are registered globally and can take up to an hour to appear. You can also run `npm run deploy` manually to register commands without starting the bot.
 
 The SQLite database is created automatically at `./data/fsrp.sqlite` by default. Do not commit `.env` or the database.
 
@@ -39,6 +40,8 @@ The SQLite database is created automatically at `./data/fsrp.sqlite` by default.
    - Optionally `GUILD_ID` while testing and `STAFF_MANAGER_ROLE_ID` / `STAFF_MANAGER_LEVEL` for staff authorization.
 6. Run `npm run deploy` once from a local checkout with the same Discord application credentials, or use Render's one-off shell to run it. Re-run deployment after changing command definitions.
 7. Start the worker. Its logs show the connected bot account and report configuration, Discord, SQLite, and voice errors.
+
+The bot registers slash commands every time it starts. Set `GUILD_ID` to your test server during setup for immediate command availability; global command updates can take up to an hour.
 
 The disk is essential: without persistent storage a redeploy or worker restart can lose the SQLite database. Run a single worker instance against this SQLite file; SQLite is not a shared multi-instance database.
 
