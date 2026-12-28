@@ -5,7 +5,7 @@
   "description": "Florida State Roleplay's Discord management bot",
   "main": "src/index.js",
   "engines": {
-    "node": "24.x"
+    "node": ">=22"
   },
   "scripts": {
     "start": "node src/index.js",
@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@discordjs/voice": "^0.18.0",
-    "better-sqlite3": "^11.8.1",
+    "better-sqlite3": "^13.2.0",
     "discord.js": "^14.19.3",
     "dotenv": "^16.4.7",
     "ffmpeg-static": "^5.2.0"
