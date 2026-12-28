@@ -8,10 +8,13 @@ const { embed, logEmbed } = require('./lib/embeds');
 const adminCommands = require('./commands/admin');
 const staffCommands = require('./commands/staff');
 const communityCommands = require('./commands/community');
+const automodCommands = require('./commands/automod');
+const eventCommands = require('./commands/events');
+const levelCommands = require('./commands/levels');
 const { registerCommands } = require('./register-commands');
 const voice = require('./lib/voice');
 
-const modules = [adminCommands, staffCommands, communityCommands];
+const modules = [adminCommands, staffCommands, communityCommands, automodCommands, eventCommands, levelCommands];
 const commands = new Map(modules.flatMap(module => module.commands.map(command => [command.name, module])));
 const client = new Client({
   intents: [
@@ -61,6 +64,11 @@ async function handleInteraction(interaction) {
       if (interaction.customId.startsWith('setup:')) await adminCommands.handleSetupComponent(interaction);
       return;
     }
+    if (interaction.isModalSubmit()) {
+      if (interaction.customId === 'verify:answer') await communityCommands.handleModal(interaction);
+      else if (interaction.customId === 'staff-application:submit') await staffCommands.handleModal(interaction);
+      return;
+    }
     if (interaction.isButton()) {
       await communityCommands.handleComponent(interaction);
     }
@@ -87,6 +95,7 @@ client.once(Events.ClientReady, readyClient => {
     console.error('Could not register slash commands on startup:', error);
   });
   communityCommands.scheduleOpenItems(readyClient);
+  eventCommands.scheduleOpenEvents(readyClient);
 });
 
 client.on(Events.GuildMemberAdd, async member => {
@@ -194,7 +203,14 @@ client.on(Events.VoiceStateUpdate, (oldState, newState) => {
 });
 
 client.on(Events.MessageCreate, async message => {
-  if (message.author.bot || !message.guild || !message.content.startsWith('!')) return;
+  if (message.author.bot || !message.guild) return;
+  await automodCommands.handleMessage(message, sendLog).catch(error => {
+    console.error(`AutoMod processing failed for message ${message.id}:`, error);
+  });
+  await levelCommands.handleMessage(message).catch(error => {
+    console.error(`XP processing failed for message ${message.id}:`, error);
+  });
+  if (!message.content.startsWith('!')) return;
   const [command, ...args] = message.content.slice(1).trim().split(/\s+/);
   try {
     if (command === 'help') {

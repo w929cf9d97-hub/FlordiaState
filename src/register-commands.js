@@ -3,7 +3,10 @@ const config = require('./config');
 const modules = [
   require('./commands/admin'),
   require('./commands/staff'),
-  require('./commands/community')
+  require('./commands/community'),
+  require('./commands/automod'),
+  require('./commands/events'),
+  require('./commands/levels')
 ];
 
 const body = modules.flatMap(module => module.commands.map(command => command.toJSON()));

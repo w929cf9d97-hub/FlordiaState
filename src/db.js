@@ -76,6 +76,43 @@ db.exec(`
     giveaway_id INTEGER NOT NULL REFERENCES giveaways(id) ON DELETE CASCADE,
     user_id TEXT NOT NULL, PRIMARY KEY (giveaway_id, user_id)
   );
+  CREATE TABLE IF NOT EXISTS verification_challenges (
+    guild_id TEXT NOT NULL, user_id TEXT NOT NULL,
+    method TEXT NOT NULL CHECK(method IN ('code','math')),
+    prompt TEXT NOT NULL, answer TEXT NOT NULL, expires_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, user_id)
+  );
+  CREATE TABLE IF NOT EXISTS staff_applications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT NOT NULL,
+    user_id TEXT NOT NULL, answers TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+    reviewer_id TEXT, review_note TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    reviewed_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS staff_applications_pending ON staff_applications(guild_id, status, id DESC);
+  CREATE TABLE IF NOT EXISTS scheduled_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT NOT NULL,
+    channel_id TEXT NOT NULL, creator_id TEXT NOT NULL, title TEXT NOT NULL,
+    description TEXT NOT NULL, starts_at INTEGER NOT NULL, message_id TEXT,
+    status TEXT NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','started','cancelled')),
+    reminder_1h_sent INTEGER NOT NULL DEFAULT 0,
+    reminder_15m_sent INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+  CREATE INDEX IF NOT EXISTS scheduled_events_due ON scheduled_events(status, starts_at);
+  CREATE TABLE IF NOT EXISTS user_xp (
+    guild_id TEXT NOT NULL, user_id TEXT NOT NULL,
+    xp INTEGER NOT NULL DEFAULT 0, last_message_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, user_id)
+  );
+  CREATE INDEX IF NOT EXISTS user_xp_leaderboard ON user_xp(guild_id, xp DESC);
+  CREATE TABLE IF NOT EXISTS level_banners (
+    guild_id TEXT NOT NULL, level INTEGER NOT NULL CHECK(level BETWEEN 1 AND 5000),
+    image_url TEXT NOT NULL, message_template TEXT NOT NULL,
+    PRIMARY KEY (guild_id, level)
+  );
 `);
 
 const statements = {

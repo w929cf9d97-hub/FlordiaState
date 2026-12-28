@@ -22,6 +22,14 @@ const roleKeys = [
 const setup = new SlashCommandBuilder()
   .setName('setup').setDescription('Configure FSRP Bot channels, roles, and staff ranks')
   .addSubcommand(s => s.setName('wizard').setDescription('Open the interactive channel and role setup'))
+  .addSubcommand(s => s.setName('verify').setDescription('Set the verified role and verification challenge')
+    .addRoleOption(o => o.setName('role').setDescription('Role members receive after verification').setRequired(true))
+    .addStringOption(o => o.setName('method').setDescription('How members verify')
+      .addChoices(
+        { name: 'One-click button', value: 'button' },
+        { name: 'Enter a private number code', value: 'number' },
+        { name: 'Solve a math question', value: 'math' }
+      ).setRequired(true)))
   .addSubcommand(s => s.setName('rank-add').setDescription('Add or update a staff rank in the promotion ladder')
     .addRoleOption(o => o.setName('role').setDescription('Rank role').setRequired(true))
     .addIntegerOption(o => o.setName('level').setDescription('Unique positive rank level').setMinValue(1).setMaxValue(10000).setRequired(true)))
@@ -109,6 +117,19 @@ async function executeSetup(interaction) {
       components: setupWizard(interaction.guildId), ephemeral: true
     });
   }
+  if (action === 'verify') {
+    const role = interaction.options.getRole('role');
+    const method = interaction.options.getString('method');
+    assertRoleManageable(interaction.guild, role);
+    setConfig(interaction.guildId, 'verified_role', role.id);
+    setConfig(interaction.guildId, 'verification_method', method);
+    audit(interaction.guildId, role.id, interaction.user.id, 'verification_configured', `Set verification method to ${method}`, { roleId: role.id, method });
+    const labels = { button: 'one-click button', number: 'private number code', math: 'math question' };
+    return interaction.reply({
+      embeds: [success('Verification configured', `Verified role: ${role}\nMethod: **${labels[method]}**\nUse \`/verify panel\` in the channel where you want the panel.`)],
+      ephemeral: true
+    });
+  }
   if (action === 'rank-add') {
     const role = interaction.options.getRole('role');
     const level = interaction.options.getInteger('level');
@@ -138,6 +159,7 @@ async function executeSetup(interaction) {
   });
   const ranks = statements.getRanks.all(interaction.guildId);
   settings.push(`**Rank ladder:** ${ranks.length ? ranks.map(r => `<@&${r.role_id}> (level ${r.level})`).join(', ') : 'No ranks configured'}`);
+  settings.push(`**Verification method:** ${getConfig(interaction.guildId, 'verification_method') || 'button'}`);
   return interaction.reply({ embeds: [embed('FSRP configuration', settings.join('\n'))], ephemeral: true });
 }
 
@@ -268,13 +290,14 @@ async function executeReport(interaction) {
 async function executeHelp(interaction) {
   const e = embed('FSRP Bot • Help', 'Florida State Roleplay management, staff, community, and voice tools.');
   e.addFields(
-    { name: 'Setup & information', value: '`/setup wizard`, `/setup rank-add`, `/setup rank-remove`, `/setup welcome-message`, `/setup view`, `/help`' },
+    { name: 'Setup & information', value: '`/setup wizard`, `/setup verify`, `/setup rank-add`, `/setup rank-remove`, `/setup welcome-message`, `/setup view`, `/help`' },
     { name: 'Moderation', value: '`/mod warn`, `timeout`, `untimeout`, `kick`, `ban`, `unban`, `purge`' },
-    { name: 'Staff (authorized ranks)', value: '`/staff promote`, `demote`, `strike`, `loa-request`, `loa-review`, `history`' },
+    { name: 'Staff', value: '`/staff apply`, `applications`, `application-view`, `application-review`, `promote`, `demote`, `strike`, `loa-request`, `loa-review`, `history`' },
     { name: 'Blacklist (authorized ranks)', value: '`/blacklist add`, `remove`, `check`, `list`' },
-    { name: 'Community', value: '`/announce`, `/report`, `/suggest`, `/poll`, `/giveaway`, `/ticket panel`, `/verify panel`' },
+    { name: 'Community', value: '`/announce`, `/report`, `/suggest`, `/poll`, `/giveaway`, `/ticket panel`, `/verify panel`, `/event create/list/cancel`' },
+    { name: 'Levels & AutoMod', value: '`/levels rank`, `leaderboard`, `banner-set`, `banner-remove`; `/automod enable`, `disable`, `settings`, `configure`' },
     { name: 'Voice prefix commands', value: '`!join`, `!leave`, `!tts <text>`, `!stop`, `!pause`, `!resume`' },
-    { name: 'Configuration', value: 'Server managers: start with `/setup wizard`, set rank roles using `/setup rank-add`, and post verification/ticket panels with their commands. See the README for Render deployment and permissions.' }
+    { name: 'Configuration', value: 'Server managers: use `/setup verify` to select the verified role and challenge, then `/verify panel` in the target channel. Use `/setup rank-add` for staff ranks. AutoMod is opt-in. See the README for deployment and permissions.' }
   );
   return interaction.reply({ embeds: [e], ephemeral: true });
 }

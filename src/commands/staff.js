@@ -1,11 +1,23 @@
-const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const {
+  SlashCommandBuilder, PermissionFlagsBits, ModalBuilder, ActionRowBuilder,
+  TextInputBuilder, TextInputStyle
+} = require('discord.js');
 const { db, statements, audit } = require('../db');
 const { embed, success } = require('../lib/embeds');
 const {
   assertStaffManager, assertRoleManageable, assertTargetBelowActor, highestRank, requireGuild
 } = require('../lib/security');
 
-const staff = new SlashCommandBuilder().setName('staff').setDescription('Authorized staff administration')
+const staff = new SlashCommandBuilder().setName('staff').setDescription('Staff tools and applications')
+  .addSubcommand(s => s.setName('apply').setDescription('Submit a private staff application'))
+  .addSubcommand(s => s.setName('applications').setDescription('List pending staff applications'))
+  .addSubcommand(s => s.setName('application-view').setDescription('Privately view a staff application')
+    .addIntegerOption(o => o.setName('id').setDescription('Application ID').setMinValue(1).setRequired(true)))
+  .addSubcommand(s => s.setName('application-review').setDescription('Approve or reject a staff application')
+    .addIntegerOption(o => o.setName('id').setDescription('Application ID').setMinValue(1).setRequired(true))
+    .addStringOption(o => o.setName('decision').setDescription('Review decision')
+      .addChoices({ name: 'Approve', value: 'approved' }, { name: 'Reject', value: 'rejected' }).setRequired(true))
+    .addStringOption(o => o.setName('note').setDescription('Optional note to the applicant').setMaxLength(300)))
   .addSubcommand(s => s.setName('promote').setDescription('Promote a staff member to the next configured rank')
     .addUserOption(o => o.setName('member').setDescription('Staff member').setRequired(true))
     .addStringOption(o => o.setName('reason').setDescription('Reason for promotion').setMaxLength(500).setRequired(true)))
@@ -32,9 +44,83 @@ function validDate(value) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+function applicationModal() {
+  const questions = [
+    ['availability', 'What days and times are you available?', 500],
+    ['experience', 'What relevant experience do you have?', 1000],
+    ['motivation', 'Why do you want to join the staff team?', 1000],
+    ['contribution', 'How would you help the community?', 1000]
+  ];
+  return new ModalBuilder().setCustomId('staff-application:submit').setTitle('Staff application')
+    .addComponents(...questions.map(([id, label, maxLength]) =>
+      new ActionRowBuilder().addComponents(
+        new TextInputBuilder().setCustomId(id).setLabel(label)
+          .setStyle(TextInputStyle.Paragraph).setMaxLength(maxLength).setRequired(true)
+      )
+    ));
+}
+
 async function execute(interaction) {
   requireGuild(interaction);
   const action = interaction.options.getSubcommand();
+
+  if (action === 'apply') {
+    const pending = db.prepare("SELECT id FROM staff_applications WHERE guild_id=? AND user_id=? AND status='pending'")
+      .get(interaction.guildId, interaction.user.id);
+    if (pending) throw new Error(`You already have a pending staff application (#${pending.id}).`);
+    return interaction.showModal(applicationModal());
+  }
+
+  if (action === 'applications') {
+    assertStaffManager(interaction);
+    const rows = db.prepare("SELECT id,user_id,created_at FROM staff_applications WHERE guild_id=? AND status='pending' ORDER BY id DESC LIMIT 10")
+      .all(interaction.guildId);
+    const description = rows.length
+      ? rows.map(row => `**#${row.id}** • <@${row.user_id}> • <t:${Math.floor(Date.parse(row.created_at) / 1000)}:R>`).join('\n')
+      : 'There are no pending staff applications.';
+    return interaction.reply({ embeds: [embed('Pending staff applications', description)], ephemeral: true });
+  }
+
+  if (action === 'application-view') {
+    assertStaffManager(interaction);
+    const id = interaction.options.getInteger('id');
+    const application = db.prepare('SELECT * FROM staff_applications WHERE guild_id=? AND id=?').get(interaction.guildId, id);
+    if (!application) throw new Error(`Staff application #${id} was not found.`);
+    const answers = JSON.parse(application.answers);
+    const result = embed(`Staff application #${id}`, `**Applicant:** <@${application.user_id}>\n**Status:** ${application.status}`);
+    result.addFields(
+      { name: 'Availability', value: answers.availability.slice(0, 1000) },
+      { name: 'Experience', value: answers.experience.slice(0, 1000) },
+      { name: 'Motivation', value: answers.motivation.slice(0, 1000) },
+      { name: 'Contribution', value: answers.contribution.slice(0, 1000) }
+    );
+    return interaction.reply({ embeds: [result], ephemeral: true });
+  }
+
+  if (action === 'application-review') {
+    assertStaffManager(interaction);
+    const id = interaction.options.getInteger('id');
+    const application = db.prepare("SELECT * FROM staff_applications WHERE guild_id=? AND id=? AND status='pending'")
+      .get(interaction.guildId, id);
+    if (!application) throw new Error(`Pending staff application #${id} was not found.`);
+    const decision = interaction.options.getString('decision');
+    const note = interaction.options.getString('note') || 'No additional note was provided.';
+    const result = db.prepare(`UPDATE staff_applications SET status=?,reviewer_id=?,review_note=?,
+      reviewed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE guild_id=? AND id=? AND status='pending'`)
+      .run(decision, interaction.user.id, note, interaction.guildId, id);
+    if (!result.changes) throw new Error(`Staff application #${id} was already reviewed.`);
+    audit(interaction.guildId, application.user_id, interaction.user.id, `application_${decision}`, note, { applicationId: id });
+    const applicant = await interaction.client.users.fetch(application.user_id).catch(error => {
+      console.error(`Could not fetch applicant for application #${id}:`, error);
+      return null;
+    });
+    if (applicant) await applicant.send({
+      content: `Your staff application in **${interaction.guild.name}** was **${decision}**.\n${note}`,
+      allowedMentions: { parse: [] }
+    })
+      .catch(error => console.error(`Could not notify applicant for application #${id}:`, error));
+    return interaction.reply({ embeds: [success(`Application ${decision}`, `Staff application **#${id}** was ${decision}.`)], ephemeral: true });
+  }
 
   if (action === 'loa-request') {
     if (highestRank(interaction.member) === 0) throw new Error('Only configured staff members can submit an LOA request.');
@@ -129,4 +215,25 @@ async function execute(interaction) {
   return interaction.reply({ embeds: [success(`Staff ${action}d`, `${user.tag} moved from ${currentRole} to ${nextRole}.\n**Reason:** ${reason}`)] });
 }
 
-module.exports = { commands: [staff], execute: (interaction) => execute(interaction) };
+async function handleModal(interaction) {
+  if (interaction.customId !== 'staff-application:submit') return false;
+  requireGuild(interaction);
+  const pending = db.prepare("SELECT id FROM staff_applications WHERE guild_id=? AND user_id=? AND status='pending'")
+    .get(interaction.guildId, interaction.user.id);
+  if (pending) throw new Error(`You already have a pending staff application (#${pending.id}).`);
+  const answers = Object.fromEntries(['availability', 'experience', 'motivation', 'contribution'].map(id => [
+    id, interaction.fields.getTextInputValue(id).trim()
+  ]));
+  if (Object.values(answers).some(answer => !answer)) {
+    throw new Error('Please provide an answer to every application question.');
+  }
+  const result = db.prepare('INSERT INTO staff_applications(guild_id,user_id,answers) VALUES(?,?,?)')
+    .run(interaction.guildId, interaction.user.id, JSON.stringify(answers));
+  audit(interaction.guildId, interaction.user.id, interaction.user.id, 'application_submitted', 'Submitted a staff application', { applicationId: result.lastInsertRowid });
+  return interaction.reply({
+    embeds: [success('Application submitted', `Your staff application **#${result.lastInsertRowid}** was sent privately to the staff team.`)],
+    ephemeral: true
+  });
+}
+
+module.exports = { commands: [staff], execute: (interaction) => execute(interaction), handleModal };

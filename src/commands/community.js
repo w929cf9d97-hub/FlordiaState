@@ -1,7 +1,8 @@
 const {
   SlashCommandBuilder, PermissionFlagsBits, ChannelType, ButtonBuilder, ButtonStyle,
-  ActionRowBuilder
+  ActionRowBuilder, ModalBuilder, TextInputBuilder, TextInputStyle
 } = require('discord.js');
+const { randomInt } = require('node:crypto');
 const config = require('../config');
 const { db, getConfig, setConfig, audit } = require('../db');
 const { embed, success } = require('../lib/embeds');
@@ -41,6 +42,60 @@ function verificationComponents() {
   )];
 }
 
+function challengeComponents() {
+  return [new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('verify:challenge').setLabel('Enter answer').setStyle(ButtonStyle.Primary)
+  )];
+}
+
+function challengeDescription(challenge) {
+  return challenge.method === 'code'
+    ? `Your private verification code is **${challenge.answer}**. Press the button and enter it exactly.`
+    : `Solve this question: **${challenge.prompt}**. Press the button to enter your answer.`;
+}
+
+function answerModal() {
+  return new ModalBuilder().setCustomId('verify:answer').setTitle('Complete verification')
+    .addComponents(new ActionRowBuilder().addComponents(
+      new TextInputBuilder().setCustomId('answer').setLabel('Your answer')
+        .setStyle(TextInputStyle.Short).setMaxLength(10).setRequired(true)
+    ));
+}
+
+async function grantVerifiedRole(interaction) {
+  const roleId = getConfig(interaction.guildId, 'verified_role');
+  const role = roleId ? await interaction.guild.roles.fetch(roleId).catch(() => null) : null;
+  if (!role) throw new Error('Verification is not configured. Please contact a server manager.');
+  assertRoleManageable(interaction.guild, role);
+  const member = await interaction.guild.members.fetch(interaction.user.id);
+  const unverifiedId = getConfig(interaction.guildId, 'unverified_role');
+  let unverifiedRole = null;
+  if (unverifiedId && member.roles.cache.has(unverifiedId)) {
+    unverifiedRole = await interaction.guild.roles.fetch(unverifiedId).catch(() => null);
+    if (unverifiedRole) assertRoleManageable(interaction.guild, unverifiedRole);
+  }
+  const alreadyVerified = member.roles.cache.has(role.id);
+  if (!alreadyVerified) await member.roles.add(role, 'Completed FSRP verification');
+  if (unverifiedRole) {
+    await member.roles.remove(unverifiedRole, 'Completed FSRP verification').catch(error => {
+      throw new Error(`Verified role was granted, but I could not remove the unverified role: ${error.message}`);
+    });
+  }
+  return { alreadyVerified };
+}
+
+function createChallenge(method) {
+  if (method === 'number') {
+    const answer = String(randomInt(1000, 10000));
+    return { prompt: 'Enter the four-digit code shown privately.', answer };
+  }
+  let left = randomInt(2, 30);
+  let right = randomInt(2, 30);
+  const operator = randomInt(0, 2) === 0 ? '+' : '-';
+  if (operator === '-' && right > left) [left, right] = [right, left];
+  return { prompt: `What is ${left} ${operator} ${right}?`, answer: String(operator === '+' ? left + right : left - right) };
+}
+
 function pollComponents(id, options, disabled = false) {
   const row = new ActionRowBuilder();
   options.forEach((option, index) => row.addComponents(
@@ -78,6 +133,36 @@ async function finishPoll(client, row) {
     const options = JSON.parse(row.options);
     await message.edit({ embeds: [pollEmbed(row.question, options, voteCounts(row.id, options.length), row.id, row.ends_at, true)], components: pollComponents(row.id, options, true) });
   }
+}
+
+async function handleModal(interaction) {
+  if (interaction.customId !== 'verify:answer') return false;
+  const challenge = db.prepare('SELECT * FROM verification_challenges WHERE guild_id=? AND user_id=?')
+    .get(interaction.guildId, interaction.user.id);
+  if (!challenge || challenge.expires_at <= Date.now()) {
+    if (challenge) db.prepare('DELETE FROM verification_challenges WHERE guild_id=? AND user_id=?').run(interaction.guildId, interaction.user.id);
+    throw new Error('That verification challenge expired. Press **Verify** on the panel to get a new one.');
+  }
+  if (challenge.attempts >= 3) throw new Error('Too many incorrect attempts. Press **Verify** on the panel to start a new challenge.');
+  const answer = interaction.fields.getTextInputValue('answer').trim();
+  if (answer !== challenge.answer) {
+    const attempts = challenge.attempts + 1;
+    if (attempts >= 3) {
+      db.prepare('UPDATE verification_challenges SET attempts=? WHERE guild_id=? AND user_id=?')
+        .run(attempts, interaction.guildId, interaction.user.id);
+      throw new Error('That answer was incorrect. You have used all attempts; wait five minutes for the challenge to expire before starting over.');
+    }
+    db.prepare('UPDATE verification_challenges SET attempts=? WHERE guild_id=? AND user_id=?')
+      .run(attempts, interaction.guildId, interaction.user.id);
+    throw new Error(`That answer was incorrect. You have ${3 - attempts} attempt${attempts === 2 ? '' : 's'} left.`);
+  }
+  db.prepare('DELETE FROM verification_challenges WHERE guild_id=? AND user_id=?').run(interaction.guildId, interaction.user.id);
+  const result = await grantVerifiedRole(interaction);
+  await interaction.reply({
+    embeds: [success('Verification complete', result.alreadyVerified ? 'You are already verified.' : 'You now have access to Florida State Roleplay.')],
+    ephemeral: true
+  });
+  return true;
 }
 
 async function finishGiveaway(client, row) {
@@ -144,7 +229,16 @@ async function execute(interaction) {
     const role = roleId ? await interaction.guild.roles.fetch(roleId).catch(() => null) : null;
     if (!role) throw new Error('Set a verified role first using `/setup wizard`.');
     assertRoleManageable(interaction.guild, role);
-    await interaction.channel.send({ embeds: [embed('Florida State Roleplay • Verification', 'Welcome to FSRP! Press **Verify** to receive access to the server.')], components: verificationComponents() });
+    const method = getConfig(interaction.guildId, 'verification_method') || 'button';
+    const instructions = {
+      button: 'Press **Verify** to receive access to the server.',
+      number: 'Press **Verify** to receive a private number code, then enter it to receive access.',
+      math: 'Press **Verify** and solve a short math question to receive access.'
+    };
+    await interaction.channel.send({
+      embeds: [embed('Florida State Roleplay • Verification', `Welcome to FSRP! ${instructions[method] || instructions.button}`)],
+      components: verificationComponents()
+    });
     audit(interaction.guildId, interaction.user.id, interaction.user.id, 'verification_panel_posted', 'Posted verification panel', { channelId: interaction.channelId });
     return interaction.reply({ embeds: [success('Verification panel posted', `Posted in ${interaction.channel}.`)], ephemeral: true });
   }
@@ -226,22 +320,49 @@ async function execute(interaction) {
 async function handleComponent(interaction) {
   const [namespace, action, rawId, rawValue] = interaction.customId.split(':');
   if (namespace === 'verify' && action === 'click') {
-    const roleId = getConfig(interaction.guildId, 'verified_role');
-    const role = roleId ? await interaction.guild.roles.fetch(roleId).catch(() => null) : null;
-    if (!role) throw new Error('Verification is not configured. Please contact a server manager.');
-    assertRoleManageable(interaction.guild, role);
-    const member = await interaction.guild.members.fetch(interaction.user.id);
-    if (member.roles.cache.has(role.id)) return interaction.reply({ content: 'You are already verified.', ephemeral: true });
-    await member.roles.add(role, 'Completed FSRP button verification');
-    const unverifiedId = getConfig(interaction.guildId, 'unverified_role');
-    if (unverifiedId && member.roles.cache.has(unverifiedId)) {
-      const unverifiedRole = await interaction.guild.roles.fetch(unverifiedId).catch(() => null);
-      if (unverifiedRole) {
-        assertRoleManageable(interaction.guild, unverifiedRole);
-        await member.roles.remove(unverifiedRole, 'Completed FSRP button verification');
+    const method = getConfig(interaction.guildId, 'verification_method') || 'button';
+    if (method !== 'button') {
+      const now = Date.now();
+      let challenge = db.prepare('SELECT * FROM verification_challenges WHERE guild_id=? AND user_id=?')
+        .get(interaction.guildId, interaction.user.id);
+      if (challenge && challenge.expires_at <= now) {
+        db.prepare('DELETE FROM verification_challenges WHERE guild_id=? AND user_id=?').run(interaction.guildId, interaction.user.id);
+        challenge = null;
       }
+      if (challenge?.attempts >= 3) {
+        throw new Error('This challenge has used all three attempts. Wait for it to expire, then press **Verify** to start again.');
+      }
+      if (!challenge) {
+        const generated = createChallenge(method === 'number' ? 'number' : 'math');
+        db.prepare(`INSERT INTO verification_challenges(guild_id,user_id,method,prompt,answer,expires_at)
+          VALUES(?,?,?,?,?,?)`).run(interaction.guildId, interaction.user.id, method === 'number' ? 'code' : 'math',
+          generated.prompt, generated.answer, now + 5 * 60_000);
+        challenge = db.prepare('SELECT * FROM verification_challenges WHERE guild_id=? AND user_id=?')
+          .get(interaction.guildId, interaction.user.id);
+      }
+      return interaction.reply({
+        content: challengeDescription(challenge),
+        components: challengeComponents(),
+        ephemeral: true
+      });
     }
-    return interaction.reply({ embeds: [success('Verification complete', 'You now have access to Florida State Roleplay.')], ephemeral: true });
+    db.prepare('DELETE FROM verification_challenges WHERE guild_id=? AND user_id=?')
+      .run(interaction.guildId, interaction.user.id);
+    const result = await grantVerifiedRole(interaction);
+    return interaction.reply({
+      embeds: [success('Verification complete', result.alreadyVerified ? 'You are already verified.' : 'You now have access to Florida State Roleplay.')],
+      ephemeral: true
+    });
+  }
+  if (namespace === 'verify' && action === 'challenge') {
+    const challenge = db.prepare('SELECT * FROM verification_challenges WHERE guild_id=? AND user_id=?')
+      .get(interaction.guildId, interaction.user.id);
+    if (!challenge || challenge.expires_at <= Date.now()) {
+      if (challenge) db.prepare('DELETE FROM verification_challenges WHERE guild_id=? AND user_id=?').run(interaction.guildId, interaction.user.id);
+      throw new Error('That verification challenge expired. Press **Verify** on the panel to get a new one.');
+    }
+    if (challenge.attempts >= 3) throw new Error('Too many incorrect attempts. Wait for this challenge to expire, then press **Verify** to start again.');
+    return interaction.showModal(answerModal());
   }
   if (namespace === 'ticket' && action === 'open') {
     const existing = db.prepare("SELECT channel_id FROM tickets WHERE guild_id=? AND opener_id=? AND status='open'").get(interaction.guildId, interaction.user.id);
@@ -360,8 +481,11 @@ module.exports = {
   commands: [verify, ticket, suggest, poll, giveaway],
   execute,
   handleComponent,
+  handleModal,
   scheduleOpenItems,
   finishPoll,
   finishGiveaway,
-  staffIdsFor
+  staffIdsFor,
+  createChallenge,
+  challengeDescription
 };

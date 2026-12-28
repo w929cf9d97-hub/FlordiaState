@@ -38,20 +38,19 @@ The SQLite database is created automatically at `./data/fsrp.sqlite` by default.
    - `CLIENT_ID`: Discord application ID
    - `DATABASE_PATH`: `/var/data/fsrp.sqlite`
    - Optionally `GUILD_ID` while testing and `STAFF_MANAGER_ROLE_ID` / `STAFF_MANAGER_LEVEL` for staff authorization.
-6. Run `npm run deploy` once from a local checkout with the same Discord application credentials, or use Render's one-off shell to run it. Re-run deployment after changing command definitions.
-7. Start the worker. Its logs show the connected bot account and report configuration, Discord, SQLite, and voice errors.
-
-The bot registers slash commands every time it starts. Set `GUILD_ID` to your test server during setup for immediate command availability; global command updates can take up to an hour.
+6. Start the worker. It registers slash commands on startup; set `GUILD_ID` to your test server for immediate command availability. Without it, global command updates can take up to an hour.
+7. Check the worker logs for the connected account, command registration count, and configuration, Discord, SQLite, and voice errors. You can run `npm run deploy` manually if needed.
 
 The disk is essential: without persistent storage a redeploy or worker restart can lose the SQLite database. Run a single worker instance against this SQLite file; SQLite is not a shared multi-instance database.
 
 ## First-time server configuration
 
 1. Run `/setup wizard` as a member with **Manage Server**. Configure the log, welcome, verification, ticket category, suggestion, and report channels, plus verified/unverified roles.
-2. Set a welcome message with `/setup welcome-message`; the supported tokens are `{user}`, `{server}`, and `{memberCount}`.
-3. Add rank roles in ascending order with unique levels using `/setup rank-add role:<role> level:<number>`. For example, use levels 10, 20, 30, and 100. Configure the staff manager role with `/setup wizard` (or `STAFF_MANAGER_ROLE_ID`) or grant trusted staff a configured rank at or above `STAFF_MANAGER_LEVEL`.
-4. Check `/setup view`, then post panels with `/verify panel` and `/ticket panel`.
-5. Confirm the bot can view and send in each configured channel and can manage the configured roles.
+2. Run `/setup verify role:<role> method:<button|number|math>` to choose the verified role and verification challenge. Then run `/verify panel` in the channel where new members should see it.
+3. Set a welcome message with `/setup welcome-message`; the supported tokens are `{user}`, `{server}`, and `{memberCount}`.
+4. Add rank roles in ascending order with unique levels using `/setup rank-add role:<role> level:<number>`. For example, use levels 10, 20, 30, and 100. Configure the staff manager role with `/setup wizard` (or `STAFF_MANAGER_ROLE_ID`) or grant trusted staff a configured rank at or above `STAFF_MANAGER_LEVEL`.
+5. Check `/setup view`, then post the support panel with `/ticket panel`.
+6. Confirm the bot can view and send in each configured channel and can manage the configured roles.
 
 The bot never assigns arbitrary promotion roles: promotions and demotions move exactly one step along the configured rank ladder. Staff managers cannot promote a member to their own rank or higher. Discord role hierarchy is checked independently of the configured staff ladder.
 
@@ -60,8 +59,12 @@ The bot never assigns arbitrary promotion roles: promotions and demotions move e
 - **Welcome and verification:** configurable welcome embeds; optional unverified role on join; button verification assigns the configured verified role and removes the unverified role.
 - **Logging:** member joins/leaves/updates, message edits/deletions, channel and role changes, bans/unbans, voice channel changes, and blacklist enforcement are sent to the configured log channel. Staff actions and moderation cases are also stored in SQLite.
 - **Moderation:** `/mod warn`, `/mod timeout`, `/mod untimeout`, `/mod kick`, `/mod ban`, `/mod unban`, and `/mod purge`. Each action checks Discord permissions and role hierarchy; warnings and cases are persisted.
-- **Staff:** `/staff promote`, `/staff demote`, `/staff strike`, `/staff loa-request`, `/staff loa-review`, and `/staff history`. Rank changes update Discord roles. LOA requests and reviews, strikes, promotions, and demotions are audited.
+- **Staff:** `/staff promote`, `/staff demote`, `/staff strike`, `/staff loa-request`, `/staff loa-review`, `/staff history`, `/staff apply`, `/staff applications`, `/staff application-view`, and `/staff application-review`. Applications are private and require staff-manager review; approval never silently assigns a role.
 - **Blacklist:** `/blacklist add`, `/blacklist remove`, `/blacklist check`, and `/blacklist list`. Adding a current member bans them; returning blacklisted users are automatically banned. Only authorized staff managers can change or inspect the list.
+- **Verification:** `/setup verify` selects a verified role and one-click, private number-code, or math-question verification. `/verify panel` posts in the current channel. Number and math challenges are private, expire after five minutes, and allow three attempts.
+- **AutoMod:** `/automod enable`, `/automod disable`, `/automod settings`, and `/automod configure`. It starts disabled; defaults are 5 messages per 5 seconds, 3 repeated messages, and 5 mentions. Detections are logged without deleting messages or punishing members.
+- **Events:** `/event create`, `/event list`, and `/event cancel`. Events persist across restarts and send reminders 1 hour and 15 minutes before their start time.
+- **Levels:** `/levels rank`, `/levels leaderboard`, `/levels banner-set`, and `/levels banner-remove`. Members earn 5–15 XP at most once per minute; each level takes 100 XP. Admins can configure level-up image URLs and message templates. Set a public HTTPS GIF URL with `/levels banner-set level:500 image_url:<gif-url>` for the animated level-500 milestone.
 - **Community:** `/announce`, `/report`, `/suggest`, `/poll`, `/giveaway create`, `/giveaway close`, and `/ticket panel`. Ticket, poll, suggestion, and giveaway button interactions are stored and survive restarts; open polls/giveaways with timers are restored on startup.
 - **Voice:** `!join`, `!leave`, `!tts <text>`, `!stop`, `!pause`, `!resume`, and `!help`.
 - **Help:** `/help` lists the slash and prefix command groups.
@@ -82,4 +85,4 @@ Voice playback uses `@discordjs/voice` and the included `ffmpeg-static` binary t
 
 ## Validation
 
-Run `npm run check` for Node.js syntax checks. `npm run deploy` registers the slash commands for the configured application and guild/global scope.
+Run `npm run check` for Node.js syntax checks and `npm test` for focused feature tests. `npm run deploy` manually registers slash commands for the configured application and guild/global scope.
