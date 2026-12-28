@@ -5,7 +5,7 @@
   "description": "Florida State Roleplay's Discord management bot",
   "main": "src/index.js",
   "engines": {
-    "node": ">=20.0.0"
+    "node": "24.x"
   },
   "scripts": {
     "start": "node src/index.js",

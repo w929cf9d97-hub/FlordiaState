@@ -1,10 +1,10 @@
 # FSRP Bot
 
-FSRP Bot is a persistent Discord management bot for Florida State Roleplay, built with Node.js 20+, Discord.js v14, and SQLite. It provides welcome and button verification, moderation, staff rank and history tools, tickets, suggestions, polls, giveaways, server event logs, and voice text-to-speech.
+FSRP Bot is a persistent Discord management bot for Florida State Roleplay, built with Node.js 24 LTS, Discord.js v14, and SQLite. It provides welcome and button verification, moderation, staff rank and history tools, tickets, suggestions, polls, giveaways, server event logs, and voice text-to-speech.
 
 ## Requirements
 
-- Node.js 20 or newer and npm
+- Node.js 24 LTS and npm
 - A Discord application and bot token from the [Discord Developer Portal](https://discord.com/developers/applications)
 - A Discord server where you can install the bot
 - For hosting on Render, a **Background Worker** and a persistent disk for SQLite
@@ -30,7 +30,7 @@ The SQLite database is created automatically at `./data/fsrp.sqlite` by default.
 
 1. Push this project to a Git repository connected to Render.
 2. Create a **Background Worker** (not a web service) from the repository.
-3. Set the build command to `npm ci` and the start command to `npm start`. Use Node 20 or newer.
+3. Set the build command to `npm ci` and the start command to `npm start`. Set the runtime to Node.js 24.x.
 4. Add a Render persistent disk (for example, mount path `/var/data`, at least 1 GB).
 5. Set these Render environment variables:
    - `DISCORD_TOKEN`: bot token
